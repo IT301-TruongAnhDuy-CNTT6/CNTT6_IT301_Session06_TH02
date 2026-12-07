@@ -1,147 +1,73 @@
-# PHÂN TÍCH VÀ THIẾT KẾ - CGV SEAT MAP CLI
+# Phân tích và thiết kế: sơ đồ ghế CGV
 
-## 1. Input và Output của từng chức năng
+## 1. Input / Output
 
-### Chức năng 1: Xem sơ đồ ghế
+| Chức năng | Dữ liệu nhập (kiểu) | Kết quả in ra khi hợp lệ | Thông báo trong các bẫy |
+| ----------- | ----------------------- | ---------------------------- | --------------------------- |
+| `make_hall(rows, cols)` | `rows`: số nguyên 1..26, `cols`: số nguyên 1..30 (không nhận `bool`) | Danh sách `R` hàng × `C` cột toàn `"."`, mỗi hàng là một list riêng | `ValueError("Kích thước phòng không hợp lệ")` khi sai kiểu, là `bool`, hoặc ngoài khoảng |
+| `parse_seat(hall, text)` | `text`: chuỗi dạng 1 chữ cái A–Z + một hoặc nhiều chữ số (bỏ khoảng trắng hai đầu, chữ thường chuyển hoa) | Bộ `(row_idx, col_idx)` tính từ 0, ví dụ `"C5"` → `(2, 4)` | `"Ghế không hợp lệ"` khi không phải chuỗi / sai dạng; `"Ghế ngoài phòng chiếu"` khi hàng hoặc số ghế vượt phạm vi |
+| `book(hall, text)` | `text`: chuỗi tên ghế (đã chuẩn hoá qua `parse_seat`) | Gán `hall[r][c] = "X"`, trả về tên ghế chuẩn (ví dụ `"A5"`) | Lỗi từ `parse_seat`; `"Ghế <GHẾ> đã có người đặt"` khi ghế đã là `"X"` |
+| `cancel(hall, text)` | `text`: chuỗi tên ghế (đã chuẩn hoá qua `parse_seat`) | Gán `hall[r][c] = "."`, trả về tên ghế chuẩn | Lỗi từ `parse_seat`; `"Ghế <GHẾ> chưa được đặt"` khi ghế đang là `"."` |
+| `free_count(hall)` | `hall`: list các hàng, mỗi ô `"."` hoặc `"X"` | Bộ `(số ghế trống, tổng số ghế)` | Không có bẫy (chỉ đếm) |
+| `find_block(hall, k)` | `k`: số nguyên ≥ 1 (không nhận `bool`) | Bộ `(ghế đầu, ghế cuối)` của khối `k` ghế trống liền nhau đầu tiên, ví dụ `("A5", "A7")`; không có thì `None` | Trả `None` (không ném lỗi) khi `k` sai kiểu/là `bool`/`k < 1`, khi `hall` rỗng, hoặc `k > C` |
+| `make_sample_hall()` | Không có tham số | Phòng mẫu 5 × 10, các ghế trong `BOOKED` đã được đặt | Dùng nội bộ `book`, nên có thể phát sinh lỗi của `book` |
+| `render(hall)` | `hall`: list các hàng | Chuỗi nhiều dòng vẽ sơ đồ (mỗi hàng có nhãn `A`, `B`, …) và dòng cuối `MÀN HÌNH` | Không có bẫy |
 
-**Input:** Không có.
+## 2. Luồng chương trình
 
-**Output:** Sơ đồ phòng chiếu; dấu `.` là ghế trống, dấu `X` là ghế đã đặt; số ghế còn trống và tổng số ghế.
+1. `main()` khởi tạo `hall = make_sample_hall()` (phòng 5 × 10 với các ghế `BOOKED` đã đặt).
+2. Vào vòng lặp vô hạn: gọi `show_menu()` in menu 1–5, rồi đọc lựa chọn đã `strip()`.
+3. Rẽ nhánh theo lựa chọn:
+   - `"1"` — in `render(hall)`, gọi `free_count(hall)` và in `"Còn trống <free>/<total> ghế"`.
+   - `"2"` — đọc tên ghế, `try` gọi `book(hall, text)`; thành công in `"Đã đặt ghế <GHẾ>."`, `ValueError` in `"Lỗi: <thông báo>"`.
+   - `"3"` — đọc tên ghế, `try` gọi `cancel(hall, text)`; thành công in `"Đã hủy ghế <GHẾ>."`, `ValueError` in `"Lỗi: <thông báo>"`.
+   - `"4"` — đọc `raw_k`, kiểm tra không rỗng và `isdigit()` (loại số thập phân/chữ cái), đổi sang `int`, kiểm tra `1 ≤ k ≤ 10`; gọi `find_block(hall, k)`:
+     - `None` → in `"Không còn đủ ghế liền nhau"`;
+     - ngược lại → in `"Gợi ý: <ghế đầu> đến <ghế cuối>"`.
+     - Mọi vi phạm → `"Lỗi: Số người phải là số nguyên từ 1 đến 10"`.
+   - `"5"` — in `"Chúc quý khách xem phim vui vẻ!"` rồi `break` thoát vòng lặp.
+   - Khác — in `"Lựa chọn không hợp lệ, vui lòng nhập số từ 1 đến 5."`.
+4. Sau mỗi thao tác quay lại bước 2 cho tới khi người dùng chọn `"5"`.
 
-Với phòng mẫu 5 hàng x 10 ghế, có 6 ghế được đặt sẵn, kết quả là `Còn trống 44/50 ghế`.
+## 3. Sơ đồ tham chiếu; kiểm chứng bằng is
 
-### Chức năng 2: Đặt ghế
+`make_hall` tạo `hall` là list chứa `R` tham chiếu tới `R` list hàng **khác nhau**:
 
-**Input:** Tên ghế, ví dụ `C5`; chấp nhận chữ thường và khoảng trắng ở đầu/cuối.
+```
+hall ──► [ ──► hàng 0: [".", ".", ".", "."]
+           ├─► hàng 1: [".", ".", ".", "."]     ← list mới, không dùng chung
+           └─► hàng 2: [".", ".", ".", "."] ]
+```
 
-**Output:** Đặt thành công in `Đã đặt ghế C5.`
+Mỗi hàng được tạo bằng `["."] * cols` **bên trong** vòng lặp `for r in range(rows)` rồi `hall.append(row)`. Vì vậy mỗi lần lặp sinh một list mới; các hàng không trỏ chung một đối tượng. Điều này tránh cái bẫy viết `[["."] * cols] * rows` — khi đó `hall[0] is hall[1]` là `True` và sửa một ghế sẽ đổi ở mọi hàng.
 
-Các trường hợp lỗi:
-- Ghế đã có người đặt: `Lỗi: Ghế C5 đã có người đặt`.
-- Sai cấu trúc như `5B`, `CC5` hoặc chuỗi rỗng: `Lỗi: Ghế không hợp lệ`.
-- Ngoài phòng như `F1`, `A11`, `A0`: `Lỗi: Ghế ngoài phòng chiếu`.
-
-### Chức năng 3: Hủy ghế
-
-**Input:** Tên ghế cần hủy.
-
-**Output:** Hủy thành công in `Đã hủy ghế C5.`
-
-Các trường hợp lỗi:
-- Ghế đang trống: `Lỗi: Ghế C5 chưa được đặt`.
-- Tên ghế sai định dạng: `Lỗi: Ghế không hợp lệ`.
-- Ghế ngoài phòng chiếu: `Lỗi: Ghế ngoài phòng chiếu`.
-
-### Chức năng 4: Tìm ghế ngồi cùng nhau
-
-**Input:** Số người `k`, là số nguyên từ 1 đến 10.
-
-**Output:** Nếu tìm thấy, in `Gợi ý: <ghế đầu> đến <ghế cuối>`. Nếu không tìm thấy, in `Không còn đủ ghế liền nhau.`
-
-Nếu nhập số không thuộc 1–10 hoặc không phải số nguyên, in `Lỗi: Số người phải là số nguyên từ 1 đến 10`.
-
-Thuật toán duyệt từng hàng từ A trở đi, trong mỗi hàng duyệt từ trái sang phải. Biến đếm số ghế trống liên tiếp được tăng khi gặp `.` và đặt lại bằng 0 khi gặp `X`. Khi biến đếm bằng `k`, trả về khối ghế đầu tiên.
-
-Các trường hợp biên:
-- `k = 3`: phòng mẫu tìm được `A5` đến `A7`.
-- `k = 10`: tìm được toàn bộ hàng B, từ `B1` đến `B10`.
-- `k = 11`: không hợp lệ trong giao diện nhập.
-- Không có đủ ghế liền nhau: trả về `None`.
-
-### Chức năng 5: Thoát
-
-**Input:** Lựa chọn `5`.
-
-**Output:** In `Chúc quý khách xem phim vui vẻ!` và kết thúc vòng lặp.
-
-Nếu lựa chọn không phải số từ 1 đến 5, in `Lựa chọn không hợp lệ, vui lòng nhập số từ 1 đến 5.` rồi hiển thị menu lại.
-
-## 2. Luồng hoạt động
-
-1. Gọi `make_sample_hall()` để tạo phòng 5 hàng x 10 ghế và đặt các ghế mẫu.
-2. Hiển thị menu và nhận lựa chọn.
-3. Thực hiện chức năng tương ứng: xem sơ đồ, đặt ghế, hủy ghế, tìm khối ghế hoặc thoát.
-4. Với thao tác đặt/hủy, gọi hàm nghiệp vụ và bắt `ValueError` để in lỗi; chương trình không dừng.
-5. Với chức năng tìm khối, kiểm tra `k` là số nguyên từ 1 đến 10 trước khi gọi `find_block()`.
-6. Nếu chưa chọn thoát, quay lại menu.
-
-## 3. Lỗi tham chiếu khi tạo list hai chiều
-
-### Cách tạo sai
+Kiểm chứng bằng `is`:
 
 ```python
-hall = [["."] * 3] * 2
+hall = make_hall(3, 4)
+hall[0] is hall[1]        # False  → mỗi hàng là một list riêng
+hall[1] is hall[2]        # False
+hall[0][1] = "X"
+hall[1][1] == "."         # True   → đổi hàng A không ảnh hưởng hàng B
 ```
 
-Sơ đồ tham chiếu:
+Các điểm tham chiếu khác cần lưu ý:
 
-```text
-hall ──┬──> hàng 0 ──┐
-       └──> hàng 1 ──┴──> cùng một list [".", ".", "."]
-```
+- `hall` là list các list (mutable). `book`/`cancel` sửa **tại chỗ** `hall[r][c]` nên mọi biến cùng trỏ tới `hall` đều thấy thay đổi; vì vậy chương trình chỉ giữ **một** `hall` trong suốt vòng lặp menu.
+- `parse_seat`, `free_count`, `find_block` chỉ **đọc** `hall`, không tạo bản sao; các giá trị trả về là `tuple`/`int`/`str` (bất biến) nên không gây alias ngoài ý muốn.
+- Trong một hàng, `["."] * cols` dùng chung **cùng một chuỗi** `"."`, nhưng chuỗi là bất biến và `book`/`cancel` **gán lại** ô (`hall[r][c] = "X"`) chứ không sửa chuỗi, nên an toàn.
 
-Kiểm chứng:
+## 4. Công thức chỉ số và Big-O
 
-```python
-hall = [["."] * 3] * 2
-print(hall[0] is hall[1])
-```
+Chỉ số 0-based: hàng `r = ord(chữ_cái) - ord('A')`; số ghế `col_num = int(phần_số)`, cột `c = col_num - 1`. Nhãn ngược lại: `chr(ord('A') + r)` và `c + 1`.
 
-Kết quả là `True`. Khi gán `hall[0][1] = "X"`, phần tử ở cột thứ hai của cả hai hàng cùng thay đổi vì hai hàng tham chiếu đến cùng một list.
-
-### Cách tạo đúng
-
-```python
-hall = [["." for _ in range(cols)] for _ in range(rows)]
-```
-
-Sơ đồ tham chiếu:
-
-```text
-hall ──┬──> hàng 0 ──> list riêng [".", ".", "."]
-       └──> hàng 1 ──> list riêng [".", ".", "."]
-```
-
-Kiểm chứng:
-
-```python
-hall = [["." for _ in range(3)] for _ in range(2)]
-print(hall[0] is hall[1])
-```
-
-Kết quả là `False`. Khi thay đổi `hall[0][1]`, hàng 1 không bị ảnh hưởng.
-
-## 4. Công thức chuyển tên ghế thành chỉ số
-
-Với tên ghế `C5`:
-
-```text
-row_index = ord("C") - ord("A") = 2
-col_index = int("5") - 1 = 4
-```
-
-Kết quả là `(2, 4)`, vì chỉ số list bắt đầu từ 0.
-
-Công thức tổng quát:
-
-```python
-row_index = ord(seat[0]) - ord("A")
-col_index = int(seat[1:]) - 1
-```
-
-Trước khi truy cập list, cần kiểm tra định dạng tên ghế và giới hạn hàng/cột.
-
-## 5. Độ phức tạp thuật toán
-
-Ký hiệu `R` là số hàng, `C` là số ghế mỗi hàng.
-
-| Hàm | Độ phức tạp thời gian | Giải thích |
-|---|---|---|
-| `make_hall` | `O(R * C)` | Tạo R list, mỗi list có C ghế. |
-| `parse_seat` | `O(L)` | Kiểm tra và chuyển đổi chuỗi tên ghế có độ dài L; với giới hạn phòng, có thể xem là `O(1)`. |
-| `book` | `O(1)` | Kiểm tra và cập nhật một ô sau khi phân tích tên ghế. |
-| `cancel` | `O(1)` | Kiểm tra và cập nhật một ô sau khi phân tích tên ghế. |
-| `free_count` | `O(R * C)` | Duyệt toàn bộ các ô để đếm ghế trống. |
-| `find_block` | `O(R * C)` | Mỗi hàng được duyệt đúng một lượt, dừng sớm nếu tìm thấy. |
-
-`free_count` và `find_block` chỉ dùng một lượng bộ nhớ phụ không đổi, nên có độ phức tạp bộ nhớ phụ `O(1)`. Hàm `make_hall` cần `O(R * C)` bộ nhớ để lưu sơ đồ ghế.
+| Thao tác | Big-O theo R, C | Lý do |
+| --------- | --------------- | ------ |
+| `make_hall` | O(R·C) | Tạo `R` hàng, mỗi hàng `C` ô `"."` |
+| `parse_seat` | O(L), thực tế O(1) | `L` là độ dài chuỗi tên ghế; chỉ cắt khoảng trắng, `upper`, `isdigit`, `int` — tên ghế luôn ngắn |
+| `book` | O(L) ≈ O(1) | Gọi `parse_seat` rồi kiểm tra/gán đúng một ô |
+| `cancel` | O(L) ≈ O(1) | Gọi `parse_seat` rồi kiểm tra/gán đúng một ô |
+| `free_count` | O(R·C) | Duyệt toàn bộ `R·C` ô để đếm `"."` và tổng |
+| `find_block` | O(R·C) | Mỗi hàng duyệt một lượt trái → phải; dừng sớm khi gặp đủ `k` ghế, xấu nhất quét hết bảng |
+| `make_sample_hall` | O(R·C + \|BOOKED\|·L) | Tạo bảng `R·C` rồi đặt từng ghế trong `BOOKED` |
+| `render` | O(R·C) | Nối `C` ô cho mỗi hàng, `R` hàng, cộng dòng `MÀN HÌNH` |
